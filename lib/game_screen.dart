@@ -597,7 +597,7 @@ class _GameScreenState extends ConsumerState<GameScreen>
                       child: _Panel(
                         padding: EdgeInsets.zero,
                         child: ExpansionTile(
-                          key: ValueKey(game.completedRounds),
+                          key: PageStorageKey('recipe-clue-${game.completedRounds}'),
                           leading: const Icon(
                             Icons.lightbulb_outline,
                             color: Color(0xfff2c780),

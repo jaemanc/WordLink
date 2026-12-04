@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -37,6 +39,44 @@ void main() {
       }
     },
   );
+
+  test('hints prefer the shortest solution over a playable trap', () {
+    int id(String word) => catalog.find(word, false).single;
+    final target = id('Brush');
+    final available = {'Bristle', 'Handle', 'Fire', 'Sand'}.map(id).toSet();
+    final board = InferenceBoard(target, available.toList(), [], 1);
+    final (a, b) = catalog.suggestPair(board, available)!;
+    expect(catalog.recipeResult(a, b), target);
+  });
+
+  test('repeated hints solve every bundled board within the minimum', () async {
+    for (var difficulty = 0; difficulty < 3; difficulty++) {
+      final pack =
+          jsonDecode(
+                await rootBundle.loadString(
+                  'assets/inference/level_$difficulty.json',
+                ),
+              )
+              as List;
+      for (final row in pack.cast<List>()) {
+        final starters = row.sublist(1, row.length - 1).cast<int>();
+        final board = InferenceBoard(
+          row.first as int,
+          starters,
+          [],
+          row.last as int,
+        );
+        final available = starters.toSet();
+        for (var move = 0; move < board.minimumMoves; move++) {
+          final (a, b) = catalog.suggestPair(board, available)!;
+          final result = catalog.recipeResult(a, b)!;
+          expect(available.add(result), isTrue);
+          if (result == board.target) break;
+        }
+        expect(available, contains(board.target));
+      }
+    }
+  });
 
   test('inference records persist and keep legacy campaign progress', () async {
     const channel = MethodChannel('wordlink/settings');

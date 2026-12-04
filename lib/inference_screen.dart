@@ -49,6 +49,7 @@ class _InferenceScreenState extends ConsumerState<InferenceScreen>
 
   bool get _exhausted => !_solved && _moves >= (_board?.maximumMoves ?? 1);
   bool get _finished => _solved || _exhausted;
+  bool get _solvedByGuess => _solved && _history.last.inputs.isEmpty;
 
   bool get _korean => Localizations.localeOf(context).languageCode == 'ko';
   String _tr(String korean, String english) =>
@@ -221,29 +222,33 @@ class _InferenceScreenState extends ConsumerState<InferenceScreen>
     final b = _selection[1];
     final result = catalog.recipeResult(a, b);
     if (result == null) {
-      setState(() {
-        _moves++;
-        if (_exhausted) {
-          _selection.clear();
-          _impactWord = null;
-          _recipeClue = null;
-          _message = null;
-          return;
-        }
-        _message = _tr(
+      _miss(
+        _tr(
           '두 단어를 함께 설명하는 결과를 찾지 못했어요. 한 장을 바꿔 보세요.',
           'No known result connects both words. Try swapping one card.',
-        );
-      });
-      HapticFeedback.lightImpact();
-      if (_exhausted) {
-        unawaited(_showFailure());
-      } else if (_moves == _board!.minimumMoves + 1) {
-        _scrollToSummary();
-      }
+        ),
+      );
       return;
     }
     _record(result, List.unmodifiable(_selection), handSize: catalog.handSize);
+  }
+
+  void _miss(String message) {
+    setState(() {
+      _moves++;
+      _message = _exhausted ? null : message;
+      if (_exhausted) {
+        _selection.clear();
+        _impactWord = null;
+        _recipeClue = null;
+      }
+    });
+    HapticFeedback.lightImpact();
+    if (_exhausted) {
+      unawaited(_showFailure());
+    } else if (_moves == _board!.minimumMoves + 1) {
+      _scrollToSummary();
+    }
   }
 
   void _suggest(InferenceCatalog catalog, InferenceBoard board) {
@@ -263,8 +268,8 @@ class _InferenceScreenState extends ConsumerState<InferenceScreen>
       _selection.clear();
       _impactWord = null;
       _history.add((inputs: inputs, result: result));
+      _moves++;
       if (handSize != null) {
-        _moves++;
         if (_available.add(result)) {
           _discovered[result] = _history.length;
           _craftDepth[result] =
@@ -277,7 +282,7 @@ class _InferenceScreenState extends ConsumerState<InferenceScreen>
         _bringToTray(handSize, [result]);
       }
       _solved = result == board.target;
-      if (_solved) {
+      if (_solved && !_solvedByGuess) {
         _newRecord = ref
             .read(progressProvider.notifier)
             .recordInference(_stageKey!, _moves, board.starsFor(_moves));
@@ -314,7 +319,7 @@ class _InferenceScreenState extends ConsumerState<InferenceScreen>
               Icons.bolt_outlined,
               color: Theme.of(dialogContext).colorScheme.error,
             ),
-            title: Text(_tr('조합 횟수를 모두 사용했어요', 'No combinations left')),
+            title: Text(_tr('시도 횟수를 모두 사용했어요', 'No attempts left')),
             content: Text(
               _tr('최고 유사도 $best%', 'Best similarity $best%'),
               textAlign: TextAlign.center,
@@ -383,6 +388,10 @@ class _InferenceScreenState extends ConsumerState<InferenceScreen>
               },
               decoration: InputDecoration(
                 hintText: _tr('단어 입력', 'Enter a word'),
+                helperText:
+                    setTarget
+                        ? null
+                        : _tr('제출하면 1회 사용', 'Submitting costs 1 attempt'),
               ),
             ),
             actions: [
@@ -408,12 +417,11 @@ class _InferenceScreenState extends ConsumerState<InferenceScreen>
     if (!mounted || typed == null || _finished || _loading) return;
     final matches = catalog.find(typed, _korean);
     if (matches.isEmpty) {
-      setState(
-        () =>
-            _message = _tr(
-              '오프라인 사전에 없는 단어예요.',
-              'That word is outside the offline dictionary.',
-            ),
+      _miss(
+        _tr(
+          '오프라인 사전에 없는 단어예요.',
+          'That word is outside the offline dictionary.',
+        ),
       );
       return;
     }
@@ -511,8 +519,8 @@ class _InferenceScreenState extends ConsumerState<InferenceScreen>
         ),
         Text(
           _tr(
-            '조합 $_moves / ${board.maximumMoves}회',
-            'Combinations $_moves / ${board.maximumMoves}',
+            '시도 $_moves / ${board.maximumMoves}회',
+            'Attempts $_moves / ${board.maximumMoves}',
           ),
           style: TextStyle(
             color: nearLimit ? errorColor : null,
@@ -527,6 +535,8 @@ class _InferenceScreenState extends ConsumerState<InferenceScreen>
           ),
         if (_exhausted)
           Text(_tr('최고 유사도 $best%', 'Best similarity $best%'))
+        else if (_solvedByGuess)
+          Text(_tr('직접 입력으로 해결', 'Solved by guessing'))
         else if (_solved)
           TweenAnimationBuilder<double>(
             tween: Tween(begin: reduceMotion ? 1 : .45, end: 1),
@@ -619,7 +629,9 @@ class _InferenceScreenState extends ConsumerState<InferenceScreen>
                         OutlinedButton(
                           onPressed: () => _retry(board),
                           child: Text(
-                            _solved && board.starsFor(_moves) < 3
+                            _solved &&
+                                    (_solvedByGuess ||
+                                        board.starsFor(_moves) < 3)
                                 ? _tr('별 3개 재도전', 'Retry for 3 stars')
                                 : _tr('재도전', 'Retry'),
                           ),

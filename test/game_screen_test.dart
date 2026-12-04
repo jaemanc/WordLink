@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,9 +10,7 @@ import 'package:wordlink/local_knowledge_service.dart';
 import 'package:wordlink/main.dart';
 
 void main() {
-  testWidgets('search, consume, and reset a Hard puzzle on mobile', (
-    tester,
-  ) async {
+  testWidgets('consume and reset a Hard puzzle on mobile', (tester) async {
     const impactChannel = MethodChannel('wordlink/impact');
     final sounds = <MethodCall>[];
     final messenger = tester.binding.defaultBinaryMessenger;
@@ -69,14 +69,14 @@ void main() {
         child: const WordLinkApp(),
       ),
     );
-    await settleStage();
-
-    await tester.tap(find.byTooltip('설정'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('English'));
     await tester.pumpAndSettle();
-    expect(find.text('TARGET WORD'), findsOneWidget);
     expect(savedLanguage, 'en');
+    await tester.tap(find.text('Card campaign'));
+    await tester.pump();
+    await settleStage();
+    expect(find.text('TARGET WORD'), findsOneWidget);
 
     final starter = container.read(gameProvider).requireValue.inventory.first;
     final source = find.text(starter.label);
@@ -91,26 +91,24 @@ void main() {
     await tester.pumpAndSettle();
     expect(container.read(gameProvider).requireValue.selected, [starter]);
 
-    await tester.drag(find.byType(ListView).first, const Offset(0, 350));
+    await tester.drag(
+      find.byType(CustomScrollView).first,
+      const Offset(0, 350),
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.text('HARD'));
     await settleStage();
-    await tester.tap(find.byTooltip('Puzzle 1 / 10000'));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), '10000');
-    await tester.pumpAndSettle();
     final stage = service!.stages.last;
-    await tester.tap(find.text('${stage.targetEmoji} ${stage.targetWord}'));
-    await tester.pump();
+    final controller = container.read(gameProvider.notifier);
+    unawaited(controller.start(stage));
     await settleStage();
 
-    final controller = container.read(gameProvider.notifier);
     final initial = container.read(gameProvider).requireValue;
     expect(initial.stage, stage);
     final round = initial.rounds.first;
     final ingredients = round.rule.ingredients;
     final wrong = initial.inventory.firstWhere(
-      (item) => !ingredients.contains(item),
+      (item) => round.rule.slot(item) == null,
     );
     for (final item in [wrong, ...ingredients.skip(1)]) {
       controller.toggle(item);
@@ -125,16 +123,22 @@ void main() {
     expect(experiment.inventory, isNot(contains(wrong)));
     expect(sounds, hasLength(1));
 
-    for (final item in experiment.recipeCards) {
+    final recipeCards = [
+      for (var slot = 0; slot < round.rule.groups.length; slot++)
+        experiment.inventory.firstWhere(
+          (item) => round.rule.slot(item) == slot,
+        ),
+    ];
+    for (final item in recipeCards) {
       controller.toggle(item);
     }
     await tester.pumpAndSettle();
-    expect(find.text('16 / 16'), findsOneWidget);
+    expect(find.text('4 / 4'), findsOneWidget);
     await tester.tap(find.text('Combine'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
     final approach = tester.widget<CraftImpact>(find.byType(CraftImpact));
-    expect(approach.cards, hasLength(16));
+    expect(approach.cards, hasLength(4));
     expect(approach.progress, lessThan(CraftImpact.collision));
     expect(sounds, hasLength(1));
 
@@ -147,14 +151,20 @@ void main() {
 
     final crafted = container.read(gameProvider).requireValue;
     expect(crafted.completedRounds, 1);
-    expect(crafted.inventory, contains(round.rule.result));
-    expect(experiment.recipeCards, contains(experiment.latest!.result));
+    expect(crafted.inventory.first.recipeCard, round.rule.result);
+    expect(recipeCards, contains(experiment.latest!.result));
     expect(crafted.inventory, isNot(contains(experiment.latest!.result)));
     expect(crafted.inventory.length, greaterThan(initial.inventory.length));
-    expect(crafted.inventory.any(ingredients.contains), isFalse);
+    expect(crafted.inventory.any(recipeCards.contains), isFalse);
     expect(crafted.inventory, containsAll(initial.rounds[1].stock));
 
-    await tester.tap(find.byTooltip('Restart'));
+    final resetButton = find.text('Reset puzzle');
+    await tester.scrollUntilVisible(
+      resetButton,
+      160,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(resetButton);
     await tester.pumpAndSettle();
     final reset = container.read(gameProvider).requireValue;
     expect(reset.stage, stage);

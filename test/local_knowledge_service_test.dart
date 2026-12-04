@@ -45,18 +45,31 @@ void main() {
               round.stock.every((item) => english.hasMatch(item.word)),
               isTrue,
             );
-            final ingredients = round.rule.ingredients.reversed.toList();
+            final ingredients = [
+              for (final card in round.rule.ingredients.reversed)
+                inventory.firstWhere((item) => item.recipeCard == card),
+            ];
             expect(ingredients.length, difficulty.cardsRequired);
             expect(ingredients.every(inventory.contains), isTrue);
+            if (stage.pack == 0 && index == 0) {
+              expect(round.rule.ingredients.map((item) => item.label), [
+                'Flour',
+                'Water',
+              ]);
+              expect(round.rule.ingredients.map((item) => item.koreanLabel), [
+                '밀가루',
+                '물',
+              ]);
+            }
             if (stage.position == 0 && index == 0) {
               final wrong = inventory.firstWhere(
-                (item) => !ingredients.contains(item),
+                (item) => round.rule.slot(item) == null,
               );
               final inputs = [wrong, ...ingredients.skip(1)];
               final derived = service.craft(stage, round, inputs);
               expect(derived.isRecipeMatch, isFalse);
               expect(derived.isTargetReached, isFalse);
-              expect(derived.result.sourceNouns, isNotEmpty);
+              expect(round.rule.slot(derived.result), isNotNull);
               expect(
                 service
                     .craft(stage, round, inputs.reversed.toList())
@@ -68,7 +81,7 @@ void main() {
             final result = service.craft(stage, round, ingredients);
             expect(result.isRecipeMatch, isTrue);
             expect(result.isTargetReached, index == steps - 1);
-            expect(result.result, round.rule.result);
+            expect(result.result.recipeCard, round.rule.result);
             vocabulary.add(result.result.word);
             inventory.removeAll(ingredients);
             expect(inventory.add(result.result), isTrue);

@@ -243,6 +243,16 @@ def build():
                         rounds.append(entry)
                     stages.append([difficulty, target_id, theme, len(pack)])
                     pack.append(rounds)
+        if theme == 0:
+            # Keep the generated card IDs and retain the other supplies as distractors.
+            dough_inputs = [ids["Base Flour"], ids["Base Water"]]
+            for rounds in pack:
+                opening = rounds[0]
+                opening[2] = [
+                    card_id for card_id in opening[1] + opening[2]
+                    if card_id not in dough_inputs
+                ]
+                opening[1] = dough_inputs
         write_rows(packs / f"{theme}.json", pack)
 
     assert len(stages) == 30000 and len(words) >= 500

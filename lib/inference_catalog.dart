@@ -107,27 +107,42 @@ class InferenceCatalog {
   int? recipeResult(int a, int b) => _recipes[_key(a, b)];
 
   (int, int)? suggestPair(InferenceBoard board, Set<int> available) {
-    (int, int)? best;
-    (int, int)? answerPair;
-    var bestScore = -1;
-    for (final entry in _recipes.entries) {
-      final (a, b) = entry.key;
-      if (!available.contains(a) ||
-          !available.contains(b) ||
-          available.contains(entry.value)) {
-        continue;
-      }
-      if (entry.value == board.target) {
-        answerPair ??= entry.key;
-        continue;
-      }
-      final score = board.proximity(entry.value);
-      if (score > bestScore) {
-        best = entry.key;
-        bestScore = score;
+    final needed = {board.target};
+    final relevant = <(int, int), int>{};
+    var previousSize = 0;
+    while (previousSize != needed.length) {
+      previousSize = needed.length;
+      for (final recipe in _recipes.entries) {
+        if (!needed.contains(recipe.value) ||
+            available.contains(recipe.value)) {
+          continue;
+        }
+        final (a, b) = recipe.key;
+        needed.addAll([a, b]);
+        relevant[recipe.key] = recipe.value;
       }
     }
-    return best ?? answerPair;
+
+    final queue = [(words: available, first: null as (int, int)?)];
+    final seen = <String>{};
+    for (var index = 0; index < queue.length; index++) {
+      final (words: known, :first) = queue[index];
+      for (final recipe in relevant.entries) {
+        final (a, b) = recipe.key;
+        final result = recipe.value;
+        if (!known.contains(a) ||
+            !known.contains(b) ||
+            known.contains(result)) {
+          continue;
+        }
+        final initialPair = first ?? recipe.key;
+        if (result == board.target) return initialPair;
+        final next = {...known, result};
+        final key = (next.toList()..sort()).join(',');
+        if (seen.add(key)) queue.add((words: next, first: initialPair));
+      }
+    }
+    return null;
   }
 
   static String _normalize(String value) =>
